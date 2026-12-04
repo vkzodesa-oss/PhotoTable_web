@@ -61,7 +61,7 @@
       } catch (e) { reject(e); }
     });
   }
-  function putPhoto(p) { return dbReq('photos', 'readwrite', function (os) { return os.put({ buf: p.buf, w: p.w, h: p.h }, p.id); }).catch(function () {}); }
+  function putPhoto(p) { return dbReq('photos', 'readwrite', function (os) { return os.put({ buf: p.buf, w: p.w, h: p.h, orig: p.orig || null }, p.id); }).catch(function () {}); }
   function delPhoto(p) { return dbReq('photos', 'readwrite', function (os) { return os.delete(p.id); }).catch(function () {}); }
 
   function loadSettings() {
@@ -174,6 +174,7 @@
       return { buf: await blobToBuf(blob), w: w, h: h };
     } finally { URL.revokeObjectURL(url); }
   }
+var ICON_EDIT = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
   function photoUrl(buf) { return URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); }
 
   /* Екран «Порядок фото»: торкайтесь фото в потрібному порядку. Повертає масив або null. */
@@ -419,6 +420,35 @@
     saveSoon();
   }
 
+  /* ---------- редагування фото ---------- */
+  function editBtnFor(p) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'edit-btn';
+    b.setAttribute('aria-label', 'Редагувати фото');
+    b.title = 'Редагувати фото';
+    b.innerHTML = ICON_EDIT;
+    b.addEventListener('click', function (e) { e.stopPropagation(); editPhoto(p); });
+    return b;
+  }
+  async function editPhoto(p) {
+    var res;
+    try { res = await window.PhotoEditor.open({ buf: p.buf, hasOrig: !!p.orig }); }
+    catch (e) { showMessage('Помилка', 'Редактор не відкрився: ' + (e && e.message ? e.message : e)); return; }
+    if (!res) return;
+    if (res.restore) {
+      if (p.orig) { p.buf = p.orig.buf; p.w = p.orig.w; p.h = p.orig.h; p.orig = null; }
+    } else {
+      if (!p.orig) p.orig = { buf: p.buf, w: p.w, h: p.h };      // оригінал зберігається
+      p.buf = res.buf; p.w = res.w; p.h = res.h;
+    }
+    URL.revokeObjectURL(p.url);
+    p.url = photoUrl(p.buf);
+    await putPhoto(p);
+    saveNow();
+    render();
+  }
+
   function render() {
     els.count.textContent = totalPhotos();
     els.unitList.innerHTML = '';
@@ -436,7 +466,12 @@
         var g = el('div', 'gthumb');
         var img = document.createElement('img');
         img.src = p.url; img.alt = '';
-        g.appendChild(img);
+        var wrap = document.createElement('div');
+        wrap.className = 'imgwrap';
+        wrap.appendChild(img);
+        wrap.appendChild(editBtnFor(p));
+        if (p.orig) { var em = document.createElement('span'); em.className = 'edited-mark'; em.textContent = 'ред.'; wrap.appendChild(em); }
+        g.appendChild(wrap);
         if (n > 1) {
           var tools = el('div', 'gtools');
           tools.appendChild(iconBtn(ICON_LEFT, 'Раніше', pi === 0, function () { movePhotoIn(ui, pi, -1); }));
@@ -609,7 +644,7 @@
 
   /* ---------- нова таблиця ---------- */
   async function newTable() {
-    if (!(await confirmBox('Почати нову таблицю? Усі фото та підписи поточної таблиці буде видалено.'))) return;
+    if (!(await confirmBox('Почати нову таблицю? Фото, підписи, № тіла буде очищено. Установа, відділення та дані спеціалістів залишаться.'))) return;
     state.units.forEach(function (u) { u.photos.forEach(function (p) { URL.revokeObjectURL(p.url); }); });
     state.units = [];
     els.bodyNo.value = '';
@@ -637,7 +672,7 @@
         for (var k = 0; k < ids.length; k++) {
           var rec = null;
           try { rec = await dbReq('photos', 'readonly', function (os) { return os.get(ids[k]); }); } catch (e) { rec = null; }
-          if (rec && rec.buf) u.photos.push({ id: ids[k], buf: rec.buf, w: rec.w, h: rec.h, url: photoUrl(rec.buf) });
+          if (rec && rec.buf) u.photos.push({ id: ids[k], buf: rec.buf, w: rec.w, h: rec.h, orig: rec.orig || null, url: photoUrl(rec.buf) });
         }
         if (u.photos.length) state.units.push(u);
       }
@@ -707,4 +742,27 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
   }
+  /* ---------- встановлення як застосунку (Android Chrome) ---------- */
+  (function () {
+    var btn = document.getElementById('btnInstall'), note = document.getElementById('installNote');
+    if (!btn || !note) return;
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    if (standalone) return;
+    var ua = navigator.userAgent || '';
+    var inApp = /Telegram|FBAN|FBAV|Instagram|Viber|Line\/|MicroMessenger|; wv\)/i.test(ua);
+    var deferred = null;
+    if (inApp) {
+      note.textContent = 'Сторінка відкрита у вбудованому браузері (Telegram, Viber тощо) — тут встановити застосунок неможливо. ' +
+        'Відкрийте це посилання в Chrome: меню ⋮ → «Відкрити в браузері» (або скопіюйте адресу в Chrome).';
+      note.hidden = false;
+    }
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; btn.hidden = false; });
+    window.addEventListener('appinstalled', function () { deferred = null; btn.hidden = true; });
+    btn.addEventListener('click', function () {
+      if (!deferred) return;
+      deferred.prompt();
+      Promise.resolve(deferred.userChoice).then(function () { deferred = null; btn.hidden = true; }, function () { /* ignore */ });
+    });
+  })();
+
 })();

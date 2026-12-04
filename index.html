@@ -18,12 +18,14 @@
   <header class="appbar">
     <img src="icons/logo.png" alt="" class="logo" width="34" height="34">
     <h1>Фототаблиця (останки)</h1>
+    <button id="btnInstall" class="install-btn" type="button" hidden>Встановити</button>
     <button id="btnNew" class="icon-btn" type="button" aria-label="Нова таблиця" title="Нова таблиця">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 5V2L8 6l4 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
     </button>
   </header>
 
   <main>
+    <div id="installNote" class="note" hidden></div>
     <h2>Дані дослідження</h2>
     <label class="field"><span>№ тіла (останків)</span>
       <input id="bodyNo" type="text" autocomplete="off" placeholder="напр. 20260916010004067"></label>
@@ -61,6 +63,7 @@
     <h3 id="modalTitle"></h3><p id="modalText"></p><div id="modalBtns" class="modal-btns"></div></div></div>
 
   <script src="docx.js"></script>
+  <script src="editor.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
